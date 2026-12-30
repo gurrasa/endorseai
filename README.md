@@ -1,4 +1,43 @@
-# 🏗 Scaffold-ETH 2
+# EndorseAI
+
+EndorseAI is a dApp where companies make endorsement offers to athletes for the right to use their images for a set licence period. The payment is held in escrow by a smart contract and is earned by the athlete linearly over the licence period. No personal data is stored on chain: athletes are identified by their wallet and a salted profile hash.
+
+## Live contract (Sepolia)
+
+| | |
+| --- | --- |
+| Contract | `0xb510b07621710a0dfc46850fe8b651db7a27a7d3` |
+| Network | Ethereum Sepolia (chain id 11155111) |
+| Etherscan | [sepolia.etherscan.io/address/0xb510…a7d3](https://sepolia.etherscan.io/address/0xb510b07621710a0dfc46850fe8b651db7a27a7d3) |
+| Verified source | [Sourcify (exact match)](https://repo.sourcify.dev/11155111/0xb510b07621710a0dfc46850fe8b651db7a27a7d3) |
+
+## Smart contract
+
+`packages/hardhat/contracts/EndorseAI.sol`
+
+| Function | Who | What it does |
+| --- | --- | --- |
+| `registerAthlete(profileHash)` | Any wallet | Registers the caller as an athlete. |
+| `updateProfileHash(profileHash)` | Athlete | Replaces the profile hash. |
+| `setImagesHash(imagesHash)` | Athlete | Sets the hash of the athlete's current image set. |
+| `createOffer(athlete, termsHash, expiresAt, licenceStart, licenceEnd)` | Company | Creates a Pending offer, holds the payment in escrow and snapshots the athlete's images hash. |
+| `acceptOffer(id)` / `rejectOffer(id)` | Athlete | Accepts the offer, or rejects it and refunds the company. |
+| `withdrawOffer(id)` | Company | Withdraws a Pending offer (also after expiry) and gets a refund. |
+| `claim(id)` | Athlete | Pays out what has been earned so far and not yet claimed. |
+| `revokeLicence(id)` | Athlete | Ends the licence early: pays the athlete what was earned and credits the rest to the company. |
+| `withdrawRefund()` | Company | Withdraws refunds credited by `revokeLicence` (pull payment). |
+| `earned(id)`, `isLicenceActive(id)`, `getOffer(id)`, `getOffersByAthlete(address)`, `getOffersByCompany(address)` | Anyone | Read-only views. |
+
+Funds are only moved with Checks-Effects-Interactions and OpenZeppelin's `ReentrancyGuard`.
+
+## Running the tests
+
+```
+yarn install
+yarn test
+```
+
+## Built on Scaffold-ETH 2
 
 <h4 align="center">
   <a href="https://docs.scaffoldeth.io">Documentation</a> |

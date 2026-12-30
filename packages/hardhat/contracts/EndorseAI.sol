@@ -40,6 +40,7 @@ contract EndorseAI is ReentrancyGuard {
     uint256 public offerCount;
     mapping(address => uint256[]) private offerIdsByAthlete;
     mapping(address => uint256[]) private offerIdsByCompany;
+    mapping(address => uint256) public refunds;
 
     event AthleteRegistered(address indexed athlete, bytes32 profileHash);
     event ProfileUpdated(address indexed athlete, bytes32 profileHash);
@@ -55,6 +56,9 @@ contract EndorseAI is ReentrancyGuard {
     event OfferAccepted(uint256 indexed id, address indexed athlete);
     event OfferRejected(uint256 indexed id, address indexed athlete, uint256 refund);
     event OfferWithdrawn(uint256 indexed id, address indexed company, uint256 refund);
+    event Claimed(uint256 indexed id, address indexed athlete, uint256 amount);
+    event LicenceRevoked(uint256 indexed id, address indexed athlete, uint256 payout, uint256 refund);
+    event RefundWithdrawn(address indexed company, uint256 amount);
 
     modifier onlyRegistered() {
         require(athletes[msg.sender].registered, "Not registered");
@@ -178,5 +182,85 @@ contract EndorseAI is ReentrancyGuard {
 
     function getOffersByCompany(address company) external view returns (uint256[] memory) {
         return offerIdsByCompany[company];
+    }
+
+    function earned(uint256 id) public view returns (uint256) {
+        Offer storage offer = offers[id];
+        if (offer.status != Status.Accepted && offer.status != Status.Revoked) {
+            return 0;
+        }
+
+        uint256 end = block.timestamp;
+        if (offer.licenceEnd < end) {
+            end = offer.licenceEnd;
+        }
+        if (offer.status == Status.Revoked && offer.revokedAt < end) {
+            end = offer.revokedAt;
+        }
+        if (end <= offer.licenceStart) {
+            return 0;
+        }
+
+        return (offer.amount * (end - offer.licenceStart)) / (offer.licenceEnd - offer.licenceStart);
+    }
+
+    function isLicenceActive(uint256 id) external view returns (bool) {
+        Offer storage offer = offers[id];
+        return
+            offer.status == Status.Accepted &&
+            offer.licenceStart <= block.timestamp &&
+            block.timestamp < offer.licenceEnd;
+    }
+
+    function claim(uint256 id) external nonReentrant {
+        Offer storage offer = offers[id];
+        require(msg.sender == offer.athlete, "Not the athlete");
+        require(offer.status == Status.Accepted || offer.status == Status.Revoked, "Offer not accepted");
+
+        uint256 payout = earned(id) - offer.claimed;
+        require(payout > 0, "Nothing to claim");
+
+        offer.claimed += payout;
+
+        emit Claimed(id, msg.sender, payout);
+
+        (bool success, ) = msg.sender.call{ value: payout }("");
+        require(success, "Payout failed");
+    }
+
+    function revokeLicence(uint256 id) external nonReentrant {
+        Offer storage offer = offers[id];
+        require(msg.sender == offer.athlete, "Not the athlete");
+        require(offer.status == Status.Accepted, "Offer not accepted");
+        require(block.timestamp < offer.licenceEnd, "Licence already ended");
+
+        offer.status = Status.Revoked;
+        offer.revokedAt = block.timestamp;
+
+        uint256 totalEarned = earned(id);
+        uint256 payout = totalEarned - offer.claimed;
+        uint256 refund = offer.amount - totalEarned;
+
+        offer.claimed = totalEarned;
+        refunds[offer.company] += refund;
+
+        emit LicenceRevoked(id, msg.sender, payout, refund);
+
+        if (payout > 0) {
+            (bool success, ) = msg.sender.call{ value: payout }("");
+            require(success, "Payout failed");
+        }
+    }
+
+    function withdrawRefund() external nonReentrant {
+        uint256 amount = refunds[msg.sender];
+        require(amount > 0, "Nothing to withdraw");
+
+        refunds[msg.sender] = 0;
+
+        emit RefundWithdrawn(msg.sender, amount);
+
+        (bool success, ) = msg.sender.call{ value: amount }("");
+        require(success, "Refund failed");
     }
 }
