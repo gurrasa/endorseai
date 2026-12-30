@@ -39,6 +39,20 @@ async function offerTimes() {
   return { expiresAt: now + 7 * DAY, licenceStart: now + 7 * DAY, licenceEnd: now + 37 * DAY };
 }
 
+async function pendingOfferFixture() {
+  const fixture = await athleteWithImagesFixture();
+  const times = await offerTimes();
+  await fixture.asCompany.createOffer(
+    fixture.athlete.address,
+    TERMS_HASH,
+    times.expiresAt,
+    times.licenceStart,
+    times.licenceEnd,
+    { value: AMOUNT },
+  );
+  return { ...fixture, ...times };
+}
+
 describe("EndorseAI", function () {
   describe("registerAthlete", function () {
     it("stores the athlete and emits AthleteRegistered", async function () {
@@ -226,6 +240,83 @@ describe("EndorseAI", function () {
       await expect(
         asCompany.createOffer(athlete.address, TERMS_HASH, expiresAt, licenceStart, licenceStart, { value: AMOUNT }),
       ).to.be.revertedWith("Licence must end after it starts");
+    });
+  });
+
+  describe("acceptOffer", function () {
+    it("sets the offer to Accepted, keeps the payment in escrow and emits OfferAccepted", async function () {
+      const { asAthlete, athlete, address } = await networkHelpers.loadFixture(pendingOfferFixture);
+
+      await expect(asAthlete.acceptOffer(1n)).to.emit(asAthlete, "OfferAccepted").withArgs(1n, athlete.address);
+
+      expect((await asAthlete.offers(1n)).status).to.equal(2n);
+      expect(await ethers.provider.getBalance(address)).to.equal(AMOUNT);
+    });
+
+    it("rejects anyone but the offer's athlete", async function () {
+      const { asStranger, asCompany } = await networkHelpers.loadFixture(pendingOfferFixture);
+
+      await expect(asStranger.acceptOffer(1n)).to.be.revertedWith("Not the athlete");
+      await expect(asCompany.acceptOffer(1n)).to.be.revertedWith("Not the athlete");
+    });
+
+    it("rejects an offer that does not exist", async function () {
+      const { asAthlete } = await networkHelpers.loadFixture(pendingOfferFixture);
+
+      await expect(asAthlete.acceptOffer(99n)).to.be.revertedWith("Not the athlete");
+    });
+
+    it("rejects an offer that is not pending", async function () {
+      const { asAthlete } = await networkHelpers.loadFixture(pendingOfferFixture);
+      await asAthlete.acceptOffer(1n);
+
+      await expect(asAthlete.acceptOffer(1n)).to.be.revertedWith("Offer not pending");
+    });
+
+    it("rejects an expired offer", async function () {
+      const { asAthlete, expiresAt } = await networkHelpers.loadFixture(pendingOfferFixture);
+      await networkHelpers.time.increaseTo(expiresAt);
+
+      await expect(asAthlete.acceptOffer(1n)).to.be.revertedWith("Offer expired");
+    });
+  });
+
+  describe("rejectOffer", function () {
+    it("sets the offer to Rejected, refunds the company and emits OfferRejected", async function () {
+      const { asAthlete, athlete, company, address } = await networkHelpers.loadFixture(pendingOfferFixture);
+
+      const tx = asAthlete.rejectOffer(1n);
+      await expect(tx).to.emit(asAthlete, "OfferRejected").withArgs(1n, athlete.address, AMOUNT);
+      await expect(tx).to.changeEtherBalances(ethers, [company, address], [AMOUNT, -AMOUNT]);
+
+      expect((await asAthlete.offers(1n)).status).to.equal(3n);
+    });
+
+    it("can reject an expired offer", async function () {
+      const { asAthlete, expiresAt } = await networkHelpers.loadFixture(pendingOfferFixture);
+      await networkHelpers.time.increaseTo(expiresAt);
+
+      await expect(asAthlete.rejectOffer(1n)).to.emit(asAthlete, "OfferRejected");
+    });
+
+    it("rejects anyone but the offer's athlete", async function () {
+      const { asStranger } = await networkHelpers.loadFixture(pendingOfferFixture);
+
+      await expect(asStranger.rejectOffer(1n)).to.be.revertedWith("Not the athlete");
+    });
+
+    it("rejects an offer that is not pending", async function () {
+      const { asAthlete } = await networkHelpers.loadFixture(pendingOfferFixture);
+      await asAthlete.acceptOffer(1n);
+
+      await expect(asAthlete.rejectOffer(1n)).to.be.revertedWith("Offer not pending");
+    });
+
+    it("cannot refund twice", async function () {
+      const { asAthlete } = await networkHelpers.loadFixture(pendingOfferFixture);
+      await asAthlete.rejectOffer(1n);
+
+      await expect(asAthlete.rejectOffer(1n)).to.be.revertedWith("Offer not pending");
     });
   });
 });

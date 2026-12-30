@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.30;
 
-contract EndorseAI {
+import { ReentrancyGuard } from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+
+contract EndorseAI is ReentrancyGuard {
     enum Status {
         None,
         Pending,
@@ -48,6 +50,8 @@ contract EndorseAI {
         bytes32 termsHash,
         bytes32 imagesHash
     );
+    event OfferAccepted(uint256 indexed id, address indexed athlete);
+    event OfferRejected(uint256 indexed id, address indexed athlete, uint256 refund);
 
     modifier onlyRegistered() {
         require(athletes[msg.sender].registered, "Not registered");
@@ -118,5 +122,30 @@ contract EndorseAI {
 
         emit OfferCreated(id, msg.sender, athlete, msg.value, termsHash, target.imagesHash);
         return id;
+    }
+
+    function acceptOffer(uint256 id) external {
+        Offer storage offer = offers[id];
+        require(msg.sender == offer.athlete, "Not the athlete");
+        require(offer.status == Status.Pending, "Offer not pending");
+        require(block.timestamp < offer.expiresAt, "Offer expired");
+
+        offer.status = Status.Accepted;
+
+        emit OfferAccepted(id, msg.sender);
+    }
+
+    function rejectOffer(uint256 id) external nonReentrant {
+        Offer storage offer = offers[id];
+        require(msg.sender == offer.athlete, "Not the athlete");
+        require(offer.status == Status.Pending, "Offer not pending");
+
+        offer.status = Status.Rejected;
+        uint256 refund = offer.amount;
+
+        emit OfferRejected(id, msg.sender, refund);
+
+        (bool success, ) = offer.company.call{ value: refund }("");
+        require(success, "Refund failed");
     }
 }
