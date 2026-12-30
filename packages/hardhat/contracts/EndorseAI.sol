@@ -32,4 +32,91 @@ contract EndorseAI {
         uint256 revokedAt;
         Status status;
     }
+
+    mapping(address => Athlete) public athletes;
+    mapping(uint256 => Offer) public offers;
+    uint256 public offerCount;
+
+    event AthleteRegistered(address indexed athlete, bytes32 profileHash);
+    event ProfileUpdated(address indexed athlete, bytes32 profileHash);
+    event ImagesUpdated(address indexed athlete, bytes32 imagesHash);
+    event OfferCreated(
+        uint256 indexed id,
+        address indexed company,
+        address indexed athlete,
+        uint256 amount,
+        bytes32 termsHash,
+        bytes32 imagesHash
+    );
+
+    modifier onlyRegistered() {
+        require(athletes[msg.sender].registered, "Not registered");
+        _;
+    }
+
+    function registerAthlete(bytes32 profileHash) external {
+        require(!athletes[msg.sender].registered, "Already registered");
+        require(profileHash != bytes32(0), "Empty profile hash");
+
+        athletes[msg.sender].profileHash = profileHash;
+        athletes[msg.sender].registered = true;
+
+        emit AthleteRegistered(msg.sender, profileHash);
+    }
+
+    function updateProfileHash(bytes32 profileHash) external onlyRegistered {
+        require(profileHash != bytes32(0), "Empty profile hash");
+
+        athletes[msg.sender].profileHash = profileHash;
+
+        emit ProfileUpdated(msg.sender, profileHash);
+    }
+
+    function setImagesHash(bytes32 imagesHash) external onlyRegistered {
+        require(imagesHash != bytes32(0), "Empty images hash");
+
+        athletes[msg.sender].imagesHash = imagesHash;
+
+        emit ImagesUpdated(msg.sender, imagesHash);
+    }
+
+    function createOffer(
+        address athlete,
+        bytes32 termsHash,
+        uint256 expiresAt,
+        uint256 licenceStart,
+        uint256 licenceEnd
+    ) external payable returns (uint256) {
+        Athlete storage target = athletes[athlete];
+        require(target.registered, "Athlete not registered");
+        require(target.imagesHash != bytes32(0), "Athlete has no images");
+        require(msg.sender != athlete, "Cannot offer to yourself");
+        require(msg.value > 0, "No payment");
+        require(termsHash != bytes32(0), "Empty terms hash");
+        require(expiresAt > block.timestamp, "Expiry must be in the future");
+        require(licenceStart >= block.timestamp, "Licence cannot start in the past");
+        require(licenceEnd > licenceStart, "Licence must end after it starts");
+
+        offerCount++;
+        uint256 id = offerCount;
+
+        offers[id] = Offer({
+            id: id,
+            company: msg.sender,
+            athlete: athlete,
+            amount: msg.value,
+            claimed: 0,
+            termsHash: termsHash,
+            imagesHash: target.imagesHash,
+            createdAt: block.timestamp,
+            expiresAt: expiresAt,
+            licenceStart: licenceStart,
+            licenceEnd: licenceEnd,
+            revokedAt: 0,
+            status: Status.Pending
+        });
+
+        emit OfferCreated(id, msg.sender, athlete, msg.value, termsHash, target.imagesHash);
+        return id;
+    }
 }
