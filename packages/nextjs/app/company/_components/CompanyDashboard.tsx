@@ -1,11 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { Address, EtherInput } from "@scaffold-ui/components";
 import { formatEther, parseEther, zeroHash } from "viem";
 import { useAccount } from "wagmi";
 import { AgreementHistory } from "~~/components/endorseai/AgreementHistory";
+import styles from "~~/components/endorseai/Endorse.module.css";
 import { OfferCard } from "~~/components/endorseai/OfferCard";
+import { Poster } from "~~/components/endorseai/Poster";
 import {
   useScaffoldEventHistory,
   useScaffoldReadContract,
@@ -93,18 +96,21 @@ const OfferForm = ({ athlete }: { athlete?: string }) => {
         <h2 className="card-title">New offer</h2>
         <input
           className="input input-bordered"
+          aria-label="Intended use"
           placeholder="Intended use, e.g. Instagram campaign for running shoes"
           value={intendedUse}
           onChange={e => setIntendedUse(e.target.value)}
         />
         <input
           className="input input-bordered"
+          aria-label="Channels"
           placeholder="Channels, e.g. Instagram, website"
           value={channels}
           onChange={e => setChannels(e.target.value)}
         />
         <input
           className="input input-bordered"
+          aria-label="Region"
           placeholder="Region, e.g. Nordics"
           value={region}
           onChange={e => setRegion(e.target.value)}
@@ -183,61 +189,96 @@ export const CompanyDashboard = () => {
     return [...unique].filter(athlete => athlete.toLowerCase() !== address?.toLowerCase());
   }, [registrations, address]);
 
-  if (!address) {
-    return <div className="text-center mt-10 text-lg">Connect your wallet to continue.</div>;
-  }
-
+  const { openConnectModal } = useConnectModal();
   return (
-    <div className="flex flex-col gap-6 max-w-4xl mx-auto w-full px-4 py-8">
-      <h1 className="text-3xl font-bold">Company</h1>
-
-      <div className="card bg-base-100 shadow">
-        <div className="card-body">
-          <h2 className="card-title">Registered athletes</h2>
-          {isLoading ? (
-            <p>Loading athletes...</p>
-          ) : athletes.length === 0 ? (
-            <p className="opacity-70">No athletes registered yet.</p>
-          ) : (
-            <table className="table">
-              <tbody>
-                {athletes.map(athlete => (
-                  <AthleteRow
-                    key={athlete}
-                    athlete={athlete}
-                    selected={athlete === selectedAthlete}
-                    onSelect={() => setSelectedAthlete(athlete)}
-                  />
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </div>
-
-      <OfferForm athlete={selectedAthlete} />
-
-      {refund !== undefined && refund > 0n && (
-        <div className="alert">
-          <span>You have {formatEther(refund)} ETH in refunds from revoked licences.</span>
-          <button
-            className="btn btn-sm btn-primary"
-            disabled={isMining}
-            onClick={() => writeContractAsync({ functionName: "withdrawRefund" }).catch(console.error)}
-          >
-            Withdraw
+    <>
+      <Poster
+        variant="company"
+        label="Company portal"
+        title={["Brand", "deals"]}
+        description="Find athletes, set licence terms and manage offers for your campaigns."
+      >
+        {address ? (
+          <a href="#athletes" className="btn btn-primary">
+            Browse athletes ↓
+          </a>
+        ) : (
+          <button className="btn btn-primary" disabled={!openConnectModal} onClick={openConnectModal}>
+            Connect wallet ↗
           </button>
+        )}
+      </Poster>
+      {!address ? (
+        <ol className={styles.steps}>
+          <li>
+            <small>01 / Roster</small>
+            <h2>Find an athlete</h2>Choose a registered athlete with images available for licensing.
+          </li>
+          <li>
+            <small>02 / Terms</small>
+            <h2>Define the campaign</h2>Specify how and where you’ll use the images and for how long.
+          </li>
+          <li>
+            <small>03 / Offer</small>
+            <h2>Send your offer</h2>Fund the offer in escrow and follow the athlete’s response.
+          </li>
+        </ol>
+      ) : (
+        <div className={styles.content} id="athletes" key={address}>
+          <small>01 / Roster</small>
+          <div className="card bg-base-100 shadow">
+            <div className="card-body">
+              <h2 className="card-title">Registered athletes</h2>
+              {isLoading ? (
+                <p>Loading athletes...</p>
+              ) : athletes.length === 0 ? (
+                <p className="opacity-70">No athletes registered yet.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="table">
+                    <tbody>
+                      {athletes.map(athlete => (
+                        <AthleteRow
+                          key={athlete}
+                          athlete={athlete}
+                          selected={athlete === selectedAthlete}
+                          onSelect={() => setSelectedAthlete(athlete)}
+                        />
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <small>02 / Campaign</small>
+          <OfferForm athlete={selectedAthlete} />
+
+          {refund !== undefined && refund > 0n && (
+            <div className="alert">
+              <span>You have {formatEther(refund)} ETH in refunds from revoked licences.</span>
+              <button
+                className="btn btn-sm btn-primary"
+                disabled={isMining}
+                onClick={() => writeContractAsync({ functionName: "withdrawRefund" }).catch(console.error)}
+              >
+                Withdraw
+              </button>
+            </div>
+          )}
+
+          <small>03 / Rights</small>
+          <h2 className="text-3xl font-bold">My offers</h2>
+          {!offerIds || offerIds.length === 0 ? (
+            <p className="opacity-70">No offers yet.</p>
+          ) : (
+            [...offerIds].reverse().map(id => <OfferCard key={id.toString()} id={id} role="company" />)
+          )}
+
+          <AgreementHistory offerIds={offerIds} />
         </div>
       )}
-
-      <h2 className="text-2xl font-bold">My offers</h2>
-      {!offerIds || offerIds.length === 0 ? (
-        <p className="opacity-70">No offers yet.</p>
-      ) : (
-        [...offerIds].reverse().map(id => <OfferCard key={id.toString()} id={id} role="company" />)
-      )}
-
-      <AgreementHistory offerIds={offerIds} />
-    </div>
+    </>
   );
 };

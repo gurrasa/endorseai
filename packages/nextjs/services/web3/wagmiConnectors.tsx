@@ -42,7 +42,7 @@ export const wagmiConnectors = () => {
     ],
 
     {
-      appName: "scaffold-eth-2",
+      appName: "EndorseAI",
       projectId: scaffoldConfig.walletConnectProjectId,
     },
   );

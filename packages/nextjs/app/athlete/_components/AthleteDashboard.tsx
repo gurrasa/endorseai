@@ -1,10 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { type Hex, zeroHash } from "viem";
 import { useAccount } from "wagmi";
 import { AgreementHistory } from "~~/components/endorseai/AgreementHistory";
+import styles from "~~/components/endorseai/Endorse.module.css";
 import { OfferCard } from "~~/components/endorseai/OfferCard";
+import { Poster } from "~~/components/endorseai/Poster";
 import { notifyError, useSignedRequest } from "~~/hooks/endorseai/useSignedRequest";
 import { useScaffoldReadContract, useScaffoldWriteContract } from "~~/hooks/scaffold-eth";
 import { hashImages, hashProfile, profileText, randomSalt } from "~~/utils/endorseai";
@@ -45,12 +48,14 @@ const ProfileForm = ({ registered }: { registered: boolean }) => {
         </p>
         <input
           className="input input-bordered"
-          placeholder="Name"
+          aria-label="Name"
+          placeholder="Full name"
           value={name}
           onChange={e => setName(e.target.value)}
         />
         <input
           className="input input-bordered"
+          aria-label="Sport"
           placeholder="Sport"
           value={sport}
           onChange={e => setSport(e.target.value)}
@@ -94,6 +99,7 @@ const ImagesForm = () => {
           snapshot of it.
         </p>
         <input
+          aria-label="Choose athlete images"
           type="file"
           accept="image/*"
           multiple
@@ -159,45 +165,78 @@ export const AthleteDashboard = () => {
     args: [address],
   });
 
-  if (!address) {
-    return <div className="text-center mt-10 text-lg">Connect your wallet to continue.</div>;
-  }
-
+  const { openConnectModal } = useConnectModal();
   const [profileHash, imagesHash, registered] = athlete ?? [zeroHash, zeroHash, false];
 
   return (
-    <div className="flex flex-col gap-6 max-w-4xl mx-auto w-full px-4 py-8">
-      <h1 className="text-3xl font-bold">Athlete</h1>
-
-      {registered && (
-        <div className="card bg-base-100 shadow">
-          <div className="card-body text-sm break-all gap-1">
-            <div>
-              <span className="opacity-70">Profile hash:</span> {profileHash}
-            </div>
-            <div>
-              <span className="opacity-70">Images hash:</span>{" "}
-              {imagesHash === zeroHash ? "No images published yet" : imagesHash}
-            </div>
+    <>
+      <Poster
+        label="Athlete portal"
+        title={["Athlete", "profile"]}
+        description="Manage your image rights, review brand offers and track your agreements."
+      >
+        {!address ? (
+          <button className="btn btn-primary" disabled={!openConnectModal} onClick={openConnectModal}>
+            Connect wallet <span aria-hidden="true">↗</span>
+          </button>
+        ) : (
+          <a className="btn btn-primary" href="#profile">
+            {registered ? "Edit profile" : "Create profile"} ↓
+          </a>
+        )}
+      </Poster>
+      {!address ? (
+        <ol className={styles.steps}>
+          <li>
+            <small>01 / Identity</small>
+            <h2>Create your profile</h2>Connect your wallet and add your name and sport.
+          </li>
+          <li>
+            <small>02 / Media</small>
+            <h2>Choose your images</h2>Keep your files private. Only a hash goes on chain.
+          </li>
+          <li>
+            <small>03 / Rights</small>
+            <h2>Review offers</h2>Check licence terms before accepting a brand deal.
+          </li>
+        </ol>
+      ) : (
+        <div key={address} className={styles.content} id="profile">
+          <small>01 / Identity &amp; media</small>
+          <div className="grid gap-5 md:grid-cols-2">
+            <ProfileForm registered={registered} />
+            {registered && <ImagesForm />}
           </div>
+          {registered && (
+            <details className="collapse collapse-arrow bg-base-100">
+              <summary className="collapse-title font-semibold">On-chain records</summary>
+              <div className="collapse-content break-all font-mono text-sm">
+                Profile hash · {profileHash}
+                <br />
+                Images hash · {imagesHash === zeroHash ? "No images published yet" : imagesHash}
+              </div>
+            </details>
+          )}
+          <small>02 / Rights</small>
+          <h2 className="text-3xl font-bold">My offers</h2>
+          {!offerIds ? (
+            <p>Offers unavailable or loading.</p>
+          ) : !offerIds.length ? (
+            <p>No offers yet.</p>
+          ) : (
+            [...offerIds].reverse().map(id => <OfferCard key={id.toString()} id={id} role="athlete" />)
+          )}
+          <AgreementHistory offerIds={offerIds} />
+          {registered && (
+            <details className="collapse collapse-arrow bg-base-100">
+              <summary className="collapse-title font-semibold">Delete profile</summary>
+              <div className="collapse-content">
+                <DeleteProfile />
+              </div>
+            </details>
+          )}
         </div>
       )}
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <ProfileForm registered={registered} />
-        {registered && <ImagesForm />}
-      </div>
-
-      {registered && <DeleteProfile />}
-
-      <h2 className="text-2xl font-bold">My offers</h2>
-      {!offerIds || offerIds.length === 0 ? (
-        <p className="opacity-70">No offers yet.</p>
-      ) : (
-        [...offerIds].reverse().map(id => <OfferCard key={id.toString()} id={id} role="athlete" />)
-      )}
-
-      <AgreementHistory offerIds={offerIds} />
-    </div>
+    </>
   );
 };
