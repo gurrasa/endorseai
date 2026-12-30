@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 
 export const size = { width: 1200, height: 630 };
-export const alt = "EndorseAI — Athlete image licensing";
+export const alt = "EndorseAI — Athlete likeness licensing for AI advertising";
 
 export default function Image() {
   return new ImageResponse(
@@ -33,7 +33,7 @@ export default function Image() {
         />
       ))}
       <div style={{ fontSize: 160, fontWeight: 700, letterSpacing: -12 }}>EndorseAI</div>
-      <div style={{ fontSize: 48 }}>Athlete image licensing</div>
+      <div style={{ fontSize: 48 }}>Athlete likeness for AI advertising</div>
     </div>,
     size,
   );

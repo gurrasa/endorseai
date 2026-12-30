@@ -173,7 +173,7 @@ export const AthleteDashboard = () => {
       <Poster
         label="Athlete portal"
         title={["Athlete", "profile"]}
-        description="Manage your image rights, review brand offers and track your agreements."
+        description="Decide how your likeness is used in AI advertising, review brand offers and revoke consent when you need to."
       >
         {!address ? (
           <button className="btn btn-primary" disabled={!openConnectModal} onClick={openConnectModal}>
@@ -193,11 +193,11 @@ export const AthleteDashboard = () => {
           </li>
           <li>
             <small>02 / Media</small>
-            <h2>Choose your images</h2>Keep your files private. Only a hash goes on chain.
+            <h2>Upload reference images</h2>Keep your files private. Only a hash goes on chain.
           </li>
           <li>
             <small>03 / Rights</small>
-            <h2>Review offers</h2>Check licence terms before accepting a brand deal.
+            <h2>Review offers</h2>Check how, where and for how long a brand may use your likeness before you accept.
           </li>
         </ol>
       ) : (
