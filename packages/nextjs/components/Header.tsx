@@ -21,6 +21,14 @@ export const menuLinks: HeaderMenuLink[] = [
     href: "/",
   },
   {
+    label: "Athlete",
+    href: "/athlete",
+  },
+  {
+    label: "Company",
+    href: "/company",
+  },
+  {
     label: "Debug Contracts",
     href: "/debug",
     icon: <BugAntIcon className="h-4 w-4" />,
