@@ -16,21 +16,21 @@
 @plugin "daisyui/theme" {
   name: "light";
 
-  --color-primary: #93bbfb;
-  --color-primary-content: #212638;
-  --color-secondary: #dae8ff;
-  --color-secondary-content: #212638;
-  --color-accent: #93bbfb;
-  --color-accent-content: #212638;
-  --color-neutral: #212638;
-  --color-neutral-content: #ffffff;
-  --color-base-100: #ffffff;
-  --color-base-200: #f4f8ff;
-  --color-base-300: #dae8ff;
-  --color-base-content: #212638;
-  --color-info: #93bbfb;
-  --color-success: #34eeb6;
-  --color-warning: #ffcf72;
+  --color-primary: #201f1b;
+  --color-primary-content: #fffaf0;
+  --color-secondary: #e8e4d8;
+  --color-secondary-content: #201f1b;
+  --color-accent: #b93410;
+  --color-accent-content: #fffaf0;
+  --color-neutral: #201f1b;
+  --color-neutral-content: #fffaf0;
+  --color-base-100: #fffef9;
+  --color-base-200: #f5f3ea;
+  --color-base-300: #dcdad2;
+  --color-base-content: #201f1b;
+  --color-info: #92c9e8;
+  --color-success: #63d9a8;
+  --color-warning: #ffb556;
   --color-error: #ff8863;
 
   --radius-field: 0rem;
@@ -43,21 +43,21 @@
 @plugin "daisyui/theme" {
   name: "dark";
 
-  --color-primary: #212638;
-  --color-primary-content: #f9fbff;
-  --color-secondary: #323f61;
-  --color-secondary-content: #f9fbff;
-  --color-accent: #4969a6;
-  --color-accent-content: #f9fbff;
-  --color-neutral: #f9fbff;
-  --color-neutral-content: #385183;
-  --color-base-100: #385183;
-  --color-base-200: #2a3655;
-  --color-base-300: #212638;
-  --color-base-content: #f9fbff;
-  --color-info: #385183;
-  --color-success: #34eeb6;
-  --color-warning: #ffcf72;
+  --color-primary: #fff4db;
+  --color-primary-content: #201f1b;
+  --color-secondary: #433f37;
+  --color-secondary-content: #fff4db;
+  --color-accent: #ff784e;
+  --color-accent-content: #201f1b;
+  --color-neutral: #fff4db;
+  --color-neutral-content: #201f1b;
+  --color-base-100: #292823;
+  --color-base-200: #191915;
+  --color-base-300: #3b3932;
+  --color-base-content: #fff4db;
+  --color-info: #92c9e8;
+  --color-success: #63d9a8;
+  --color-warning: #ffb556;
   --color-error: #ff8863;
 
   --radius-field: 0rem;
@@ -117,4 +117,16 @@
 
 .link:hover {
   opacity: 80%;
+}
+.tool-heading {
+  background: #fc5028;
+  color: #201f1b;
+  font-weight: 900;
+  font-size: clamp(38px, 7vw, 100px);
+  letter-spacing: -0.075em;
+  padding: clamp(24px, 4vw, 70px) var(--gutter);
+}
+.tool-heading::after {
+  content: ".";
+  color: #fff4db;
 }

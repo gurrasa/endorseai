@@ -4,12 +4,12 @@ const productionHost = (
   process.env.NEXT_PUBLIC_PRODUCTION_URL?.trim() || process.env.VERCEL_PROJECT_PRODUCTION_URL
 )?.replace(/^https?:\/\//i, "");
 const baseUrl = productionHost ? `https://${productionHost}` : `http://localhost:${process.env.PORT || 3000}`;
-const titleTemplate = "%s | Scaffold-ETH 2";
+const titleTemplate = "%s | EndorseAI";
 
 export const getMetadata = ({
   title,
   description,
-  imageRelativePath = "/thumbnail.jpg",
+  imageRelativePath = "/opengraph-image",
 }: {
   title: string;
   description: string;
@@ -45,9 +45,9 @@ export const getMetadata = ({
     icons: {
       icon: [
         {
-          url: "/favicon.png",
-          sizes: "32x32",
-          type: "image/png",
+          url: "/endorse.svg",
+          sizes: "any",
+          type: "image/svg+xml",
         },
       ],
     },
