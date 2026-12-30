@@ -8,20 +8,35 @@ const { provider, networkHelpers, ethers } = await network.create();
 const PROFILE_HASH = ethers.keccak256(ethers.toUtf8Bytes("salt-1:profile-v1"));
 const NEW_PROFILE_HASH = ethers.keccak256(ethers.toUtf8Bytes("salt-1:profile-v2"));
 const IMAGES_HASH = ethers.keccak256(ethers.toUtf8Bytes("images-v1"));
+const TERMS_HASH = ethers.keccak256(ethers.toUtf8Bytes("terms-v1"));
+const AMOUNT = ethers.parseEther("1");
+const DAY = 24 * 60 * 60;
 
 async function deployFixture() {
   const env = await loadAndExecuteDeploymentsFromFiles({ provider });
   const { address, abi } = env.get<Abi_EndorseAI>("EndorseAI");
-  const [, athlete, stranger] = await ethers.getSigners();
+  const [, athlete, stranger, company] = await ethers.getSigners();
   const asAthlete = await ethers.getContractAt(abi, address, athlete);
   const asStranger = await ethers.getContractAt(abi, address, stranger);
-  return { asAthlete, asStranger, athlete };
+  const asCompany = await ethers.getContractAt(abi, address, company);
+  return { asAthlete, asStranger, asCompany, athlete, stranger, company, address };
 }
 
 async function registeredFixture() {
   const fixture = await deployFixture();
   await fixture.asAthlete.registerAthlete(PROFILE_HASH);
   return fixture;
+}
+
+async function athleteWithImagesFixture() {
+  const fixture = await registeredFixture();
+  await fixture.asAthlete.setImagesHash(IMAGES_HASH);
+  return fixture;
+}
+
+async function offerTimes() {
+  const now = await networkHelpers.time.latest();
+  return { expiresAt: now + 7 * DAY, licenceStart: now + 7 * DAY, licenceEnd: now + 37 * DAY };
 }
 
 describe("EndorseAI", function () {
@@ -97,6 +112,120 @@ describe("EndorseAI", function () {
       const { asAthlete } = await networkHelpers.loadFixture(registeredFixture);
 
       await expect(asAthlete.setImagesHash(ethers.ZeroHash)).to.be.revertedWith("Empty images hash");
+    });
+  });
+
+  describe("createOffer", function () {
+    it("stores a Pending offer, snapshots the images and holds the payment", async function () {
+      const { asCompany, athlete, company, address } = await networkHelpers.loadFixture(athleteWithImagesFixture);
+      const { expiresAt, licenceStart, licenceEnd } = await offerTimes();
+
+      await expect(
+        asCompany.createOffer(athlete.address, TERMS_HASH, expiresAt, licenceStart, licenceEnd, { value: AMOUNT }),
+      )
+        .to.emit(asCompany, "OfferCreated")
+        .withArgs(1n, company.address, athlete.address, AMOUNT, TERMS_HASH, IMAGES_HASH);
+
+      const offer = await asCompany.offers(1n);
+      expect(offer.id).to.equal(1n);
+      expect(offer.company).to.equal(company.address);
+      expect(offer.athlete).to.equal(athlete.address);
+      expect(offer.amount).to.equal(AMOUNT);
+      expect(offer.claimed).to.equal(0n);
+      expect(offer.termsHash).to.equal(TERMS_HASH);
+      expect(offer.imagesHash).to.equal(IMAGES_HASH);
+      expect(offer.expiresAt).to.equal(BigInt(expiresAt));
+      expect(offer.licenceStart).to.equal(BigInt(licenceStart));
+      expect(offer.licenceEnd).to.equal(BigInt(licenceEnd));
+      expect(offer.status).to.equal(1n);
+      expect(await asCompany.offerCount()).to.equal(1n);
+      expect(await ethers.provider.getBalance(address)).to.equal(AMOUNT);
+    });
+
+    it("keeps the old images snapshot when the athlete changes images", async function () {
+      const { asCompany, asAthlete, athlete } = await networkHelpers.loadFixture(athleteWithImagesFixture);
+      const { expiresAt, licenceStart, licenceEnd } = await offerTimes();
+      await asCompany.createOffer(athlete.address, TERMS_HASH, expiresAt, licenceStart, licenceEnd, { value: AMOUNT });
+
+      await asAthlete.setImagesHash(ethers.keccak256(ethers.toUtf8Bytes("images-v2")));
+
+      expect((await asCompany.offers(1n)).imagesHash).to.equal(IMAGES_HASH);
+    });
+
+    it("rejects an unregistered athlete", async function () {
+      const { asCompany, stranger } = await networkHelpers.loadFixture(athleteWithImagesFixture);
+      const { expiresAt, licenceStart, licenceEnd } = await offerTimes();
+
+      await expect(
+        asCompany.createOffer(stranger.address, TERMS_HASH, expiresAt, licenceStart, licenceEnd, { value: AMOUNT }),
+      ).to.be.revertedWith("Athlete not registered");
+    });
+
+    it("rejects an athlete without images", async function () {
+      const { asCompany, athlete } = await networkHelpers.loadFixture(registeredFixture);
+      const { expiresAt, licenceStart, licenceEnd } = await offerTimes();
+
+      await expect(
+        asCompany.createOffer(athlete.address, TERMS_HASH, expiresAt, licenceStart, licenceEnd, { value: AMOUNT }),
+      ).to.be.revertedWith("Athlete has no images");
+    });
+
+    it("rejects an offer from the athlete to themselves", async function () {
+      const { asAthlete, athlete } = await networkHelpers.loadFixture(athleteWithImagesFixture);
+      const { expiresAt, licenceStart, licenceEnd } = await offerTimes();
+
+      await expect(
+        asAthlete.createOffer(athlete.address, TERMS_HASH, expiresAt, licenceStart, licenceEnd, { value: AMOUNT }),
+      ).to.be.revertedWith("Cannot offer to yourself");
+    });
+
+    it("rejects an offer without payment", async function () {
+      const { asCompany, athlete } = await networkHelpers.loadFixture(athleteWithImagesFixture);
+      const { expiresAt, licenceStart, licenceEnd } = await offerTimes();
+
+      await expect(
+        asCompany.createOffer(athlete.address, TERMS_HASH, expiresAt, licenceStart, licenceEnd),
+      ).to.be.revertedWith("No payment");
+    });
+
+    it("rejects an empty terms hash", async function () {
+      const { asCompany, athlete } = await networkHelpers.loadFixture(athleteWithImagesFixture);
+      const { expiresAt, licenceStart, licenceEnd } = await offerTimes();
+
+      await expect(
+        asCompany.createOffer(athlete.address, ethers.ZeroHash, expiresAt, licenceStart, licenceEnd, {
+          value: AMOUNT,
+        }),
+      ).to.be.revertedWith("Empty terms hash");
+    });
+
+    it("rejects an expiry in the past", async function () {
+      const { asCompany, athlete } = await networkHelpers.loadFixture(athleteWithImagesFixture);
+      const { licenceStart, licenceEnd } = await offerTimes();
+      const now = await networkHelpers.time.latest();
+
+      await expect(
+        asCompany.createOffer(athlete.address, TERMS_HASH, now, licenceStart, licenceEnd, { value: AMOUNT }),
+      ).to.be.revertedWith("Expiry must be in the future");
+    });
+
+    it("rejects a licence that starts in the past", async function () {
+      const { asCompany, athlete } = await networkHelpers.loadFixture(athleteWithImagesFixture);
+      const { expiresAt, licenceEnd } = await offerTimes();
+      const now = await networkHelpers.time.latest();
+
+      await expect(
+        asCompany.createOffer(athlete.address, TERMS_HASH, expiresAt, now - DAY, licenceEnd, { value: AMOUNT }),
+      ).to.be.revertedWith("Licence cannot start in the past");
+    });
+
+    it("rejects a licence that ends before it starts", async function () {
+      const { asCompany, athlete } = await networkHelpers.loadFixture(athleteWithImagesFixture);
+      const { expiresAt, licenceStart } = await offerTimes();
+
+      await expect(
+        asCompany.createOffer(athlete.address, TERMS_HASH, expiresAt, licenceStart, licenceStart, { value: AMOUNT }),
+      ).to.be.revertedWith("Licence must end after it starts");
     });
   });
 });
