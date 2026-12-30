@@ -38,6 +38,8 @@ contract EndorseAI is ReentrancyGuard {
     mapping(address => Athlete) public athletes;
     mapping(uint256 => Offer) public offers;
     uint256 public offerCount;
+    mapping(address => uint256[]) private offerIdsByAthlete;
+    mapping(address => uint256[]) private offerIdsByCompany;
 
     event AthleteRegistered(address indexed athlete, bytes32 profileHash);
     event ProfileUpdated(address indexed athlete, bytes32 profileHash);
@@ -52,6 +54,7 @@ contract EndorseAI is ReentrancyGuard {
     );
     event OfferAccepted(uint256 indexed id, address indexed athlete);
     event OfferRejected(uint256 indexed id, address indexed athlete, uint256 refund);
+    event OfferWithdrawn(uint256 indexed id, address indexed company, uint256 refund);
 
     modifier onlyRegistered() {
         require(athletes[msg.sender].registered, "Not registered");
@@ -119,6 +122,8 @@ contract EndorseAI is ReentrancyGuard {
             revokedAt: 0,
             status: Status.Pending
         });
+        offerIdsByAthlete[athlete].push(id);
+        offerIdsByCompany[msg.sender].push(id);
 
         emit OfferCreated(id, msg.sender, athlete, msg.value, termsHash, target.imagesHash);
         return id;
@@ -147,5 +152,31 @@ contract EndorseAI is ReentrancyGuard {
 
         (bool success, ) = offer.company.call{ value: refund }("");
         require(success, "Refund failed");
+    }
+
+    function withdrawOffer(uint256 id) external nonReentrant {
+        Offer storage offer = offers[id];
+        require(msg.sender == offer.company, "Not the company");
+        require(offer.status == Status.Pending, "Offer not pending");
+
+        offer.status = Status.Withdrawn;
+        uint256 refund = offer.amount;
+
+        emit OfferWithdrawn(id, msg.sender, refund);
+
+        (bool success, ) = offer.company.call{ value: refund }("");
+        require(success, "Refund failed");
+    }
+
+    function getOffer(uint256 id) external view returns (Offer memory) {
+        return offers[id];
+    }
+
+    function getOffersByAthlete(address athlete) external view returns (uint256[] memory) {
+        return offerIdsByAthlete[athlete];
+    }
+
+    function getOffersByCompany(address company) external view returns (uint256[] memory) {
+        return offerIdsByCompany[company];
     }
 }
