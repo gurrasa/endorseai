@@ -319,4 +319,73 @@ describe("EndorseAI", function () {
       await expect(asAthlete.rejectOffer(1n)).to.be.revertedWith("Offer not pending");
     });
   });
+
+  describe("withdrawOffer", function () {
+    it("sets the offer to Withdrawn, refunds the company and emits OfferWithdrawn", async function () {
+      const { asCompany, company, address } = await networkHelpers.loadFixture(pendingOfferFixture);
+
+      const tx = asCompany.withdrawOffer(1n);
+      await expect(tx).to.emit(asCompany, "OfferWithdrawn").withArgs(1n, company.address, AMOUNT);
+      await expect(tx).to.changeEtherBalances(ethers, [company, address], [AMOUNT, -AMOUNT]);
+
+      expect((await asCompany.offers(1n)).status).to.equal(4n);
+    });
+
+    it("can withdraw an expired offer", async function () {
+      const { asCompany, expiresAt } = await networkHelpers.loadFixture(pendingOfferFixture);
+      await networkHelpers.time.increaseTo(expiresAt);
+
+      await expect(asCompany.withdrawOffer(1n)).to.emit(asCompany, "OfferWithdrawn");
+    });
+
+    it("rejects anyone but the offer's company", async function () {
+      const { asAthlete, asStranger } = await networkHelpers.loadFixture(pendingOfferFixture);
+
+      await expect(asAthlete.withdrawOffer(1n)).to.be.revertedWith("Not the company");
+      await expect(asStranger.withdrawOffer(1n)).to.be.revertedWith("Not the company");
+    });
+
+    it("rejects an accepted offer", async function () {
+      const { asAthlete, asCompany } = await networkHelpers.loadFixture(pendingOfferFixture);
+      await asAthlete.acceptOffer(1n);
+
+      await expect(asCompany.withdrawOffer(1n)).to.be.revertedWith("Offer not pending");
+    });
+
+    it("cannot refund twice", async function () {
+      const { asCompany } = await networkHelpers.loadFixture(pendingOfferFixture);
+      await asCompany.withdrawOffer(1n);
+
+      await expect(asCompany.withdrawOffer(1n)).to.be.revertedWith("Offer not pending");
+    });
+  });
+
+  describe("view functions", function () {
+    it("getOffer returns the whole offer", async function () {
+      const { asStranger, athlete, company } = await networkHelpers.loadFixture(pendingOfferFixture);
+
+      const offer = await asStranger.getOffer(1n);
+      expect(offer.company).to.equal(company.address);
+      expect(offer.athlete).to.equal(athlete.address);
+      expect(offer.amount).to.equal(AMOUNT);
+      expect(offer.status).to.equal(1n);
+    });
+
+    it("getOffer returns status None for an unknown id", async function () {
+      const { asStranger } = await networkHelpers.loadFixture(pendingOfferFixture);
+
+      expect((await asStranger.getOffer(99n)).status).to.equal(0n);
+    });
+
+    it("lists offer ids per athlete and per company", async function () {
+      const { asCompany, asStranger, athlete, company, stranger } =
+        await networkHelpers.loadFixture(pendingOfferFixture);
+      const { expiresAt, licenceStart, licenceEnd } = await offerTimes();
+      await asCompany.createOffer(athlete.address, TERMS_HASH, expiresAt, licenceStart, licenceEnd, { value: AMOUNT });
+
+      expect(await asStranger.getOffersByAthlete(athlete.address)).to.deep.equal([1n, 2n]);
+      expect(await asStranger.getOffersByCompany(company.address)).to.deep.equal([1n, 2n]);
+      expect(await asStranger.getOffersByAthlete(stranger.address)).to.deep.equal([]);
+    });
+  });
 });
