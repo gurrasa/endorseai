@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Address, EtherInput } from "@scaffold-ui/components";
 import { formatEther, parseEther, zeroHash } from "viem";
 import { useAccount } from "wagmi";
+import { AgreementHistory } from "~~/components/endorseai/AgreementHistory";
 import { OfferCard } from "~~/components/endorseai/OfferCard";
 import {
   useScaffoldEventHistory,
@@ -235,6 +236,8 @@ export const CompanyDashboard = () => {
       ) : (
         [...offerIds].reverse().map(id => <OfferCard key={id.toString()} id={id} role="company" />)
       )}
+
+      <AgreementHistory offerIds={offerIds} />
     </div>
   );
 };

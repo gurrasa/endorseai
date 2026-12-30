@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { zeroHash } from "viem";
 import { useAccount } from "wagmi";
+import { AgreementHistory } from "~~/components/endorseai/AgreementHistory";
 import { OfferCard } from "~~/components/endorseai/OfferCard";
 import { useScaffoldReadContract, useScaffoldWriteContract } from "~~/hooks/scaffold-eth";
 import { hashImages, hashProfile, randomSalt } from "~~/utils/endorseai";
@@ -144,6 +145,8 @@ export const AthleteDashboard = () => {
       ) : (
         [...offerIds].reverse().map(id => <OfferCard key={id.toString()} id={id} role="athlete" />)
       )}
+
+      <AgreementHistory offerIds={offerIds} />
     </div>
   );
 };
