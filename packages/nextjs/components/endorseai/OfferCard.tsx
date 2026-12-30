@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Address } from "@scaffold-ui/components";
 import { formatEther } from "viem";
+import { notifyError, useSignedRequest } from "~~/hooks/endorseai/useSignedRequest";
 import { useScaffoldReadContract, useScaffoldWriteContract, useTargetNetwork } from "~~/hooks/scaffold-eth";
 import { STATUS, STATUS_LABELS, formatTimestamp, hashTerms, loadTermsText, nowInSeconds } from "~~/utils/endorseai";
 
@@ -34,6 +35,26 @@ export const OfferCard = ({ id, role }: OfferCardProps) => {
 
   const [termsText, setTermsText] = useState<string | null>(null);
   const [pastedTerms, setPastedTerms] = useState("");
+  const [images, setImages] = useState<{ name: string; dataUrl: string }[]>([]);
+  const [downloading, setDownloading] = useState(false);
+  const { postJson } = useSignedRequest();
+
+  const downloadImages = async () => {
+    setDownloading(true);
+    try {
+      const result = await postJson<{ images: { name: string; dataUrl: string }[] }>(
+        "/api/images/access",
+        `access-images:${id}`,
+        { offerId: id.toString() },
+      );
+      setImages(result.images);
+    } catch (e) {
+      setImages([]);
+      notifyError(e);
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   useEffect(() => {
     if (offer) setTermsText(loadTermsText(offer.termsHash));
@@ -159,7 +180,23 @@ export const OfferCard = ({ id, role }: OfferCardProps) => {
               Withdraw offer
             </button>
           )}
+          {role === "company" && (status === STATUS.Accepted || status === STATUS.Revoked) && (
+            <button className="btn btn-primary btn-sm" disabled={downloading} onClick={downloadImages}>
+              {downloading ? <span className="loading loading-spinner loading-sm" /> : "Download images"}
+            </button>
+          )}
         </div>
+
+        {images.length > 0 && (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {images.map(image => (
+              <a key={image.name} href={image.dataUrl} download={image.name} className="flex flex-col gap-1 text-xs">
+                <img src={image.dataUrl} alt={image.name} className="rounded-lg object-cover aspect-square" />
+                <span className="truncate">{image.name}</span>
+              </a>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

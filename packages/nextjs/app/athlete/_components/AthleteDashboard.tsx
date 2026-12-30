@@ -1,31 +1,38 @@
 "use client";
 
 import { useState } from "react";
-import { zeroHash } from "viem";
+import { type Hex, zeroHash } from "viem";
 import { useAccount } from "wagmi";
 import { AgreementHistory } from "~~/components/endorseai/AgreementHistory";
 import { OfferCard } from "~~/components/endorseai/OfferCard";
+import { notifyError, useSignedRequest } from "~~/hooks/endorseai/useSignedRequest";
 import { useScaffoldReadContract, useScaffoldWriteContract } from "~~/hooks/scaffold-eth";
-import { hashImages, hashProfile, randomSalt } from "~~/utils/endorseai";
+import { hashImages, hashProfile, profileText, randomSalt } from "~~/utils/endorseai";
 import { notification } from "~~/utils/scaffold-eth";
 
 const ProfileForm = ({ registered }: { registered: boolean }) => {
   const [name, setName] = useState("");
   const [sport, setSport] = useState("");
-  const [savedSalt, setSavedSalt] = useState<string>();
-  const { writeContractAsync, isMining } = useScaffoldWriteContract({ contractName: "EndorseAI" });
+  const [busy, setBusy] = useState(false);
+  const { writeContractAsync } = useScaffoldWriteContract({ contractName: "EndorseAI" });
+  const { postJson } = useSignedRequest();
 
   const submit = async () => {
+    setBusy(true);
     const salt = randomSalt();
-    const profileHash = hashProfile(salt, JSON.stringify({ name, sport }));
     try {
       await writeContractAsync({
         functionName: registered ? "updateProfileHash" : "registerAthlete",
-        args: [profileHash],
+        args: [hashProfile(salt, profileText(name, sport))],
       });
-      setSavedSalt(salt);
+      await postJson("/api/profile", "save-profile", { name, sport, salt });
+      notification.success("Profile saved off chain, only its hash is on chain");
+      setName("");
+      setSport("");
     } catch (e) {
-      console.error(e);
+      notifyError(e);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -34,7 +41,7 @@ const ProfileForm = ({ registered }: { registered: boolean }) => {
       <div className="card-body gap-3">
         <h2 className="card-title">{registered ? "Update profile" : "Register as athlete"}</h2>
         <p className="text-sm opacity-70">
-          Only a salted hash of your profile is stored on chain. Your name and sport never leave this page.
+          Your profile and its salt are stored off chain on the EndorseAI server. Only the salted hash goes on chain.
         </p>
         <input
           className="input input-bordered"
@@ -48,14 +55,9 @@ const ProfileForm = ({ registered }: { registered: boolean }) => {
           value={sport}
           onChange={e => setSport(e.target.value)}
         />
-        <button className="btn btn-primary" disabled={isMining || !name || !sport} onClick={submit}>
-          {registered ? "Update profile hash" : "Register"}
+        <button className="btn btn-primary" disabled={busy || !name || !sport} onClick={submit}>
+          {busy ? <span className="loading loading-spinner loading-sm" /> : registered ? "Update profile" : "Register"}
         </button>
-        {savedSalt && (
-          <div className="alert alert-info text-xs break-all">
-            Save your salt, it is needed to prove the profile later: {savedSalt}
-          </div>
-        )}
       </div>
     </div>
   );
@@ -63,15 +65,23 @@ const ProfileForm = ({ registered }: { registered: boolean }) => {
 
 const ImagesForm = () => {
   const [files, setFiles] = useState<File[]>([]);
-  const { writeContractAsync, isMining } = useScaffoldWriteContract({ contractName: "EndorseAI" });
+  const [busy, setBusy] = useState(false);
+  const { writeContractAsync } = useScaffoldWriteContract({ contractName: "EndorseAI" });
+  const { postForm } = useSignedRequest();
 
   const submit = async () => {
-    const imagesHash = await hashImages(files);
+    setBusy(true);
     try {
+      const form = new FormData();
+      files.forEach(file => form.append("images", file));
+      const { imagesHash } = await postForm<{ imagesHash: Hex }>("/api/images", "upload-images", form);
+      if (imagesHash !== (await hashImages(files))) throw new Error("The server hash does not match the local hash");
       await writeContractAsync({ functionName: "setImagesHash", args: [imagesHash] });
-      notification.success(`Images hash published for ${files.length} image(s)`);
+      notification.success(`${files.length} image(s) uploaded and hash published`);
     } catch (e) {
-      console.error(e);
+      notifyError(e);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -80,7 +90,8 @@ const ImagesForm = () => {
       <div className="card-body gap-3">
         <h2 className="card-title">Images</h2>
         <p className="text-sm opacity-70">
-          The images are hashed in the browser. Only the hash is published, and every new offer stores a snapshot of it.
+          The images are stored privately as a new version. Only their hash is published, and every new offer stores a
+          snapshot of it.
         </p>
         <input
           type="file"
@@ -89,8 +100,46 @@ const ImagesForm = () => {
           className="file-input file-input-bordered"
           onChange={e => setFiles(Array.from(e.target.files ?? []))}
         />
-        <button className="btn btn-primary" disabled={isMining || files.length === 0} onClick={submit}>
-          Publish images hash
+        <button className="btn btn-primary" disabled={busy || files.length === 0} onClick={submit}>
+          {busy ? <span className="loading loading-spinner loading-sm" /> : "Upload images"}
+        </button>
+      </div>
+    </div>
+  );
+};
+
+const DeleteProfile = () => {
+  const [busy, setBusy] = useState(false);
+  const { postJson } = useSignedRequest();
+
+  const submit = async () => {
+    if (!confirm("Delete your profile, your salt and all images that are not used by an active licence?")) return;
+    setBusy(true);
+    try {
+      const result = await postJson<{ imageVersionsDeleted: number; imageVersionsKept: number }>(
+        "/api/profile/delete",
+        "delete-profile",
+      );
+      notification.success(
+        `Profile deleted. ${result.imageVersionsDeleted} image version(s) deleted, ${result.imageVersionsKept} kept for active licences.`,
+      );
+    } catch (e) {
+      notifyError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card bg-base-100 shadow">
+      <div className="card-body gap-3">
+        <h2 className="card-title">Delete profile</h2>
+        <p className="text-sm opacity-70">
+          Removes your profile and salt from the server, and every image version that no active licence uses. The hash
+          on chain stays, but without the salt it cannot be linked to you.
+        </p>
+        <button className="btn btn-error btn-outline" disabled={busy} onClick={submit}>
+          {busy ? <span className="loading loading-spinner loading-sm" /> : "Delete my profile"}
         </button>
       </div>
     </div>
@@ -138,6 +187,8 @@ export const AthleteDashboard = () => {
         <ProfileForm registered={registered} />
         {registered && <ImagesForm />}
       </div>
+
+      {registered && <DeleteProfile />}
 
       <h2 className="text-2xl font-bold">My offers</h2>
       {!offerIds || offerIds.length === 0 ? (

@@ -27,10 +27,22 @@ export const hashProfile = (salt: string, profileText: string) => keccak256(toBy
 
 export const hashTerms = (termsText: string) => keccak256(toBytes(termsText));
 
-export const hashImages = async (files: File[]) => {
-  const fileHashes = await Promise.all(files.map(async file => keccak256(new Uint8Array(await file.arrayBuffer()))));
+export const hashImageBytes = (images: Uint8Array[]) => {
+  const fileHashes = images.map(bytes => keccak256(bytes));
   return keccak256(concat([...fileHashes].sort()));
 };
+
+export const hashImages = async (files: File[]) =>
+  hashImageBytes(await Promise.all(files.map(async file => new Uint8Array(await file.arrayBuffer()))));
+
+export const profileText = (name: string, sport: string) => JSON.stringify({ name, sport });
+
+export type AuthAction = "save-profile" | "upload-images" | "delete-profile" | `access-images:${string}`;
+
+export const AUTH_MAX_AGE_SECONDS = 5 * 60;
+
+export const buildAuthMessage = (action: AuthAction, address: string, timestamp: number) =>
+  `EndorseAI\nAction: ${action}\nAddress: ${address.toLowerCase()}\nTimestamp: ${timestamp}`;
 
 const termsStorageKey = (termsHash: string) => `endorseai:terms:${termsHash.toLowerCase()}`;
 
