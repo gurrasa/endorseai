@@ -1,4 +1,5 @@
 import { expect } from "chai";
+import { anyValue } from "@nomicfoundation/hardhat-ethers-chai-matchers/withArgs";
 import { network } from "hardhat";
 import type { Abi_EndorseAI } from "../generated/abis/EndorseAI.js";
 import { loadAndExecuteDeploymentsFromFiles } from "../rocketh/environment.js";
@@ -52,6 +53,15 @@ async function pendingOfferFixture() {
   );
   return { ...fixture, ...times };
 }
+
+async function acceptedOfferFixture() {
+  const fixture = await pendingOfferFixture();
+  await fixture.asAthlete.acceptOffer(1n);
+  return fixture;
+}
+
+const LICENCE_LENGTH = 30 * DAY;
+const earnedAfter = (seconds: number) => (AMOUNT * BigInt(seconds)) / BigInt(LICENCE_LENGTH);
 
 describe("EndorseAI", function () {
   describe("registerAthlete", function () {
@@ -386,6 +396,213 @@ describe("EndorseAI", function () {
       expect(await asStranger.getOffersByAthlete(athlete.address)).to.deep.equal([1n, 2n]);
       expect(await asStranger.getOffersByCompany(company.address)).to.deep.equal([1n, 2n]);
       expect(await asStranger.getOffersByAthlete(stranger.address)).to.deep.equal([]);
+    });
+  });
+
+  describe("earned", function () {
+    it("is zero for an offer that is not accepted", async function () {
+      const { asStranger } = await networkHelpers.loadFixture(pendingOfferFixture);
+
+      expect(await asStranger.earned(1n)).to.equal(0n);
+    });
+
+    it("is zero before the licence starts", async function () {
+      const { asStranger } = await networkHelpers.loadFixture(acceptedOfferFixture);
+
+      expect(await asStranger.earned(1n)).to.equal(0n);
+    });
+
+    it("grows linearly during the licence", async function () {
+      const { asStranger, licenceStart } = await networkHelpers.loadFixture(acceptedOfferFixture);
+      await networkHelpers.time.increaseTo(licenceStart + 15 * DAY);
+
+      expect(await asStranger.earned(1n)).to.equal(earnedAfter(15 * DAY));
+    });
+
+    it("is the full amount after the licence ends", async function () {
+      const { asStranger, licenceEnd } = await networkHelpers.loadFixture(acceptedOfferFixture);
+      await networkHelpers.time.increaseTo(licenceEnd + 10 * DAY);
+
+      expect(await asStranger.earned(1n)).to.equal(AMOUNT);
+    });
+  });
+
+  describe("isLicenceActive", function () {
+    it("is false while the offer is pending", async function () {
+      const { asStranger, licenceStart } = await networkHelpers.loadFixture(pendingOfferFixture);
+      await networkHelpers.time.increaseTo(licenceStart);
+
+      expect(await asStranger.isLicenceActive(1n)).to.equal(false);
+    });
+
+    it("is true only between licence start and end", async function () {
+      const { asStranger, licenceStart, licenceEnd } = await networkHelpers.loadFixture(acceptedOfferFixture);
+      expect(await asStranger.isLicenceActive(1n)).to.equal(false);
+
+      await networkHelpers.time.increaseTo(licenceStart);
+      expect(await asStranger.isLicenceActive(1n)).to.equal(true);
+
+      await networkHelpers.time.increaseTo(licenceEnd);
+      expect(await asStranger.isLicenceActive(1n)).to.equal(false);
+    });
+
+    it("is false after the licence is revoked", async function () {
+      const { asAthlete, asStranger, licenceStart } = await networkHelpers.loadFixture(acceptedOfferFixture);
+      await networkHelpers.time.increaseTo(licenceStart + DAY);
+      await asAthlete.revokeLicence(1n);
+
+      expect(await asStranger.isLicenceActive(1n)).to.equal(false);
+    });
+  });
+
+  describe("claim", function () {
+    it("pays out what has been earned and emits Claimed", async function () {
+      const { asAthlete, athlete, address, licenceStart } = await networkHelpers.loadFixture(acceptedOfferFixture);
+      const expected = earnedAfter(10 * DAY);
+      await networkHelpers.time.setNextBlockTimestamp(licenceStart + 10 * DAY);
+
+      const tx = asAthlete.claim(1n);
+      await expect(tx).to.emit(asAthlete, "Claimed").withArgs(1n, athlete.address, expected);
+      await expect(tx).to.changeEtherBalances(ethers, [athlete, address], [expected, -expected]);
+
+      expect((await asAthlete.offers(1n)).claimed).to.equal(expected);
+    });
+
+    it("pays only the new part on a second claim, and the full amount in total", async function () {
+      const { asAthlete, address, licenceStart, licenceEnd } = await networkHelpers.loadFixture(acceptedOfferFixture);
+      await networkHelpers.time.setNextBlockTimestamp(licenceStart + 10 * DAY);
+      await asAthlete.claim(1n);
+      await networkHelpers.time.increaseTo(licenceEnd + DAY);
+
+      await expect(asAthlete.claim(1n))
+        .to.emit(asAthlete, "Claimed")
+        .withArgs(1n, anyValue, AMOUNT - earnedAfter(10 * DAY));
+
+      expect((await asAthlete.offers(1n)).claimed).to.equal(AMOUNT);
+      expect(await ethers.provider.getBalance(address)).to.equal(0n);
+    });
+
+    it("rejects a claim when nothing new has been earned", async function () {
+      const { asAthlete, licenceEnd } = await networkHelpers.loadFixture(acceptedOfferFixture);
+      await expect(asAthlete.claim(1n)).to.be.revertedWith("Nothing to claim");
+
+      await networkHelpers.time.increaseTo(licenceEnd);
+      await asAthlete.claim(1n);
+      await expect(asAthlete.claim(1n)).to.be.revertedWith("Nothing to claim");
+    });
+
+    it("rejects anyone but the offer's athlete", async function () {
+      const { asCompany, licenceStart } = await networkHelpers.loadFixture(acceptedOfferFixture);
+      await networkHelpers.time.increaseTo(licenceStart + DAY);
+
+      await expect(asCompany.claim(1n)).to.be.revertedWith("Not the athlete");
+    });
+
+    it("rejects an offer that was never accepted", async function () {
+      const { asAthlete } = await networkHelpers.loadFixture(pendingOfferFixture);
+
+      await expect(asAthlete.claim(1n)).to.be.revertedWith("Offer not accepted");
+    });
+  });
+
+  describe("revokeLicence", function () {
+    it("pays the athlete what was earned, credits the rest to the company and emits LicenceRevoked", async function () {
+      const { asAthlete, athlete, company, address, licenceStart } =
+        await networkHelpers.loadFixture(acceptedOfferFixture);
+      const payout = earnedAfter(10 * DAY);
+      const refund = AMOUNT - payout;
+      await networkHelpers.time.setNextBlockTimestamp(licenceStart + 10 * DAY);
+
+      const tx = asAthlete.revokeLicence(1n);
+      await expect(tx).to.emit(asAthlete, "LicenceRevoked").withArgs(1n, athlete.address, payout, refund);
+      await expect(tx).to.changeEtherBalances(ethers, [athlete, address], [payout, -payout]);
+
+      const offer = await asAthlete.offers(1n);
+      expect(offer.status).to.equal(5n);
+      expect(offer.revokedAt).to.equal(BigInt(licenceStart + 10 * DAY));
+      expect(offer.claimed).to.equal(payout);
+      expect(await asAthlete.refunds(company.address)).to.equal(refund);
+    });
+
+    it("subtracts what the athlete already claimed", async function () {
+      const { asAthlete, athlete, company, licenceStart } = await networkHelpers.loadFixture(acceptedOfferFixture);
+      await networkHelpers.time.setNextBlockTimestamp(licenceStart + 10 * DAY);
+      await asAthlete.claim(1n);
+      await networkHelpers.time.setNextBlockTimestamp(licenceStart + 20 * DAY);
+
+      await expect(asAthlete.revokeLicence(1n))
+        .to.emit(asAthlete, "LicenceRevoked")
+        .withArgs(1n, athlete.address, earnedAfter(20 * DAY) - earnedAfter(10 * DAY), AMOUNT - earnedAfter(20 * DAY));
+
+      expect(await asAthlete.refunds(company.address)).to.equal(AMOUNT - earnedAfter(20 * DAY));
+    });
+
+    it("refunds everything when revoked before the licence starts", async function () {
+      const { asAthlete, athlete, company } = await networkHelpers.loadFixture(acceptedOfferFixture);
+
+      await expect(asAthlete.revokeLicence(1n))
+        .to.emit(asAthlete, "LicenceRevoked")
+        .withArgs(1n, athlete.address, 0n, AMOUNT);
+
+      expect(await asAthlete.refunds(company.address)).to.equal(AMOUNT);
+    });
+
+    it("stops earning at the revoke time", async function () {
+      const { asAthlete, licenceStart } = await networkHelpers.loadFixture(acceptedOfferFixture);
+      await networkHelpers.time.setNextBlockTimestamp(licenceStart + 10 * DAY);
+      await asAthlete.revokeLicence(1n);
+      await networkHelpers.time.increaseTo(licenceStart + 25 * DAY);
+
+      expect(await asAthlete.earned(1n)).to.equal(earnedAfter(10 * DAY));
+      await expect(asAthlete.claim(1n)).to.be.revertedWith("Nothing to claim");
+    });
+
+    it("rejects a licence that has already ended", async function () {
+      const { asAthlete, licenceEnd } = await networkHelpers.loadFixture(acceptedOfferFixture);
+      await networkHelpers.time.increaseTo(licenceEnd);
+
+      await expect(asAthlete.revokeLicence(1n)).to.be.revertedWith("Licence already ended");
+    });
+
+    it("rejects anyone but the offer's athlete", async function () {
+      const { asCompany } = await networkHelpers.loadFixture(acceptedOfferFixture);
+
+      await expect(asCompany.revokeLicence(1n)).to.be.revertedWith("Not the athlete");
+    });
+
+    it("rejects an offer that is not accepted", async function () {
+      const { asAthlete } = await networkHelpers.loadFixture(pendingOfferFixture);
+
+      await expect(asAthlete.revokeLicence(1n)).to.be.revertedWith("Offer not accepted");
+    });
+
+    it("cannot be revoked twice", async function () {
+      const { asAthlete } = await networkHelpers.loadFixture(acceptedOfferFixture);
+      await asAthlete.revokeLicence(1n);
+
+      await expect(asAthlete.revokeLicence(1n)).to.be.revertedWith("Offer not accepted");
+    });
+  });
+
+  describe("withdrawRefund", function () {
+    it("pays the company its refund and emits RefundWithdrawn", async function () {
+      const { asAthlete, asCompany, company, address } = await networkHelpers.loadFixture(acceptedOfferFixture);
+      await asAthlete.revokeLicence(1n);
+
+      const tx = asCompany.withdrawRefund();
+      await expect(tx).to.emit(asCompany, "RefundWithdrawn").withArgs(company.address, AMOUNT);
+      await expect(tx).to.changeEtherBalances(ethers, [company, address], [AMOUNT, -AMOUNT]);
+
+      expect(await asCompany.refunds(company.address)).to.equal(0n);
+    });
+
+    it("rejects a withdrawal when there is nothing to withdraw", async function () {
+      const { asAthlete, asCompany } = await networkHelpers.loadFixture(acceptedOfferFixture);
+      await expect(asCompany.withdrawRefund()).to.be.revertedWith("Nothing to withdraw");
+
+      await asAthlete.revokeLicence(1n);
+      await asCompany.withdrawRefund();
+      await expect(asCompany.withdrawRefund()).to.be.revertedWith("Nothing to withdraw");
     });
   });
 });
