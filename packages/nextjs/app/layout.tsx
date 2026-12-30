@@ -6,8 +6,9 @@ import "~~/styles/globals.css";
 import { getMetadata } from "~~/utils/scaffold-eth/getMetadata";
 
 export const metadata = getMetadata({
-  title: "EndorseAI | Athlete image licensing",
-  description: "Manage athlete image rights, brand offers and licensing agreements.",
+  title: "EndorseAI | Athlete likeness licensing for AI advertising",
+  description:
+    "Athletes license their likeness to brands for AI-generated advertising, with consent, licence periods and payment on chain.",
 });
 
 const ScaffoldEthApp = ({ children }: { children: React.ReactNode }) => {

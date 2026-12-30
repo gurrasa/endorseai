@@ -1,6 +1,6 @@
 {
   "name": "EndorseAI",
-  "description": "Image licensing for athletes and brands",
+  "description": "Athlete likeness licensing for AI advertising",
   "iconPath": "endorse.svg",
   "icons": [{ "src": "/endorse.svg", "type": "image/svg+xml", "sizes": "any" }]
 }

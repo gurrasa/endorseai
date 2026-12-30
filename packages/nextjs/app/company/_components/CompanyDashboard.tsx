@@ -196,7 +196,7 @@ export const CompanyDashboard = () => {
         variant="company"
         label="Company portal"
         title={["Brand", "deals"]}
-        description="Find athletes, set licence terms and manage offers for your campaigns."
+        description="License an athlete’s likeness for AI-generated campaigns, with verifiable consent and payment in escrow."
       >
         {address ? (
           <a href="#athletes" className="btn btn-primary">
@@ -216,7 +216,7 @@ export const CompanyDashboard = () => {
           </li>
           <li>
             <small>02 / Terms</small>
-            <h2>Define the campaign</h2>Specify how and where you’ll use the images and for how long.
+            <h2>Define the AI campaign</h2>Specify how and where you’ll use the athlete’s likeness and for how long.
           </li>
           <li>
             <small>03 / Offer</small>

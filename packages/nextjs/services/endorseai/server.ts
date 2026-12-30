@@ -1,7 +1,7 @@
 import { mkdir, readFile, readdir, rm, writeFile } from "fs/promises";
 import path from "path";
 import { type Address, type Hex, createPublicClient, http, isAddress, isHex, verifyMessage } from "viem";
-import { sepolia } from "viem/chains";
+import { hardhat, sepolia } from "viem/chains";
 import deployedContracts from "~~/contracts/deployedContracts";
 import scaffoldConfig from "~~/scaffold.config";
 import {
@@ -11,12 +11,18 @@ import {
   hashImageBytes,
   nowInSeconds,
 } from "~~/utils/endorseai";
+import type { GenericContractsDeclaration } from "~~/utils/scaffold-eth/contract";
 
-const contract = deployedContracts[sepolia.id].EndorseAI;
+const chain = process.env.NEXT_PUBLIC_USE_LOCAL_CHAIN === "true" ? hardhat : sepolia;
+const rpcOverrides: Record<number, string | undefined> = scaffoldConfig.rpcOverrides ?? {};
+const deployedAddress = (deployedContracts as GenericContractsDeclaration)[chain.id]?.EndorseAI?.address;
+if (!deployedAddress) throw new Error(`EndorseAI is not deployed on chain ${chain.id}. Run yarn deploy first.`);
+
+const contract = { address: deployedAddress, abi: deployedContracts[sepolia.id].EndorseAI.abi };
 
 export const publicClient = createPublicClient({
-  chain: sepolia,
-  transport: http(scaffoldConfig.rpcOverrides?.[sepolia.id]),
+  chain,
+  transport: http(rpcOverrides[chain.id]),
 });
 
 export const readAthlete = async (athlete: Address) => {

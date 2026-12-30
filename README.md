@@ -1,6 +1,8 @@
 # EndorseAI
 
-EndorseAI is a dApp where companies make endorsement offers to athletes for the right to use their images for a set licence period. The payment is held in escrow by a smart contract and is earned by the athlete linearly over the licence period. No personal data is stored on chain: athletes are identified by their wallet and a salted profile hash.
+EndorseAI is a dApp where athletes license their likeness to brands for AI-generated advertising. A brand sends an offer with the intended use, channels, region, licence period and payment. The payment is held in escrow by a smart contract and earned by the athlete linearly over the licence period. The athlete can revoke consent at any time: the unearned part goes back to the brand and image access stops immediately.
+
+No personal data is stored on chain. Athletes are identified by their wallet, a salted profile hash and the hash of their reference images.
 
 ## Live contract (Sepolia)
 
@@ -10,6 +12,27 @@ EndorseAI is a dApp where companies make endorsement offers to athletes for the 
 | Network | Ethereum Sepolia (chain id 11155111) |
 | Etherscan | [sepolia.etherscan.io/address/0xb510…a7d3](https://sepolia.etherscan.io/address/0xb510b07621710a0dfc46850fe8b651db7a27a7d3) |
 | Verified source | [Sourcify (exact match)](https://repo.sourcify.dev/11155111/0xb510b07621710a0dfc46850fe8b651db7a27a7d3) |
+
+## Architecture
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| Smart contract | `packages/hardhat/contracts/EndorseAI.sol` | Offers, escrow, licence periods, linear earning, claim and revocation. |
+| Contract tests | `packages/hardhat/test/EndorseAI.ts` | 61 unit tests, including time-dependent payouts and reentrancy attacks (`contracts/test/ReentrantReceiver.sol`). |
+| Frontend | `packages/nextjs/app/athlete`, `packages/nextjs/app/company`, `packages/nextjs/components/endorseai` | Athlete and company dashboards, offer cards and agreement history read from contract events. |
+| Backend API | `packages/nextjs/app/api`, `packages/nextjs/services/endorseai/server.ts` | Stores profiles, salts and versioned image folders, and serves images only during an active licence. |
+| Off-chain storage | `packages/nextjs/.data/` (git-ignored) | `profiles.json` and `images/<address>/<imagesHash>/`. |
+
+### API routes
+
+Every request is signed with the caller's wallet. The signed message names the action, the address and a timestamp, and is valid for 5 minutes.
+
+| Route | Caller | Checks |
+| --- | --- | --- |
+| `POST /api/profile` | Athlete | Registered on chain, and `keccak256(salt:profile)` equals the profile hash on chain. |
+| `POST /api/images` | Athlete | Registered on chain. Stores the images in a new folder named after their hash. |
+| `POST /api/images/access` | Company | Caller is the offer's company, `isLicenceActive` is true, and the stored images still match the hash frozen in the offer. |
+| `POST /api/profile/delete` | Athlete | Deletes the profile, the salt and every image version that no active licence uses. |
 
 ## Smart contract
 
@@ -30,12 +53,40 @@ EndorseAI is a dApp where companies make endorsement offers to athletes for the 
 
 Funds are only moved with Checks-Effects-Interactions and OpenZeppelin's `ReentrancyGuard`.
 
-## Running the tests
+## Running the app
+
+Requirements: Node 22 or later, Yarn and MetaMask.
 
 ```
 yarn install
+yarn start
+```
+
+Open http://localhost:3000 and connect MetaMask on Sepolia. The app uses the deployed contract above, and the backend runs inside the Next.js app.
+
+### Local backup (no testnet needed)
+
+```
+yarn chain
+yarn deploy
+NEXT_PUBLIC_USE_LOCAL_CHAIN=true yarn start
+```
+
+Then switch the wallet to the Hardhat network in the app. Scaffold-ETH's burner wallet and faucet work on the local chain.
+
+## Tests and documentation
+
+```
 yarn test
 ```
+
+- `docs/security-review.md`: security review of the contract.
+- `docs/e2e-checklist.md`: manual end-to-end test of the full flow.
+- `docs/project-log.md`: project log.
+
+## What comes from Scaffold-ETH 2
+
+The project was started from the Scaffold-ETH 2 template (create-eth 2.1.0). From the template come the Hardhat and Next.js setup, the deploy tooling, the `scaffold-eth` hooks and components, the wallet connection, the debug page and the block explorer page. Everything listed under Architecture was written for EndorseAI. The layout, header, footer, start page and styling were redesigned for EndorseAI.
 
 ## Built on Scaffold-ETH 2
 

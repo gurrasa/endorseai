@@ -7,9 +7,9 @@ const Home: NextPage = () => (
   <>
     <Poster
       variant="home"
-      label="Image licensing"
+      label="AI likeness licensing"
       title={["Image", "rights"]}
-      description="Athletes and brands agree on how images can be used, for how long and at what price."
+      description="Athletes license their likeness to brands for AI-generated advertising, with clear terms, a fixed licence period and payment held in escrow."
     >
       <Link href="/athlete" className="btn btn-primary">
         For athletes ↗
@@ -21,16 +21,17 @@ const Home: NextPage = () => (
     <ol className={styles.steps}>
       <li>
         <small>01 / Athletes</small>
-        <h2>Choose your images</h2>Register your profile and upload the images you want to license. Your files stay off
-        chain.
+        <h2>Upload reference images</h2>Register your profile and upload the reference images brands may use to generate
+        AI ads. Your files stay off chain.
       </li>
       <li>
         <small>02 / Brands</small>
-        <h2>Set the terms</h2>Describe the campaign, choose licence dates and put the proposed payment in escrow.
+        <h2>Set the terms</h2>Describe the AI campaign, choose licence dates and put the proposed payment in escrow.
       </li>
       <li>
         <small>03 / Agreements</small>
-        <h2>Track each licence</h2>Both sides can follow the offer and review their agreement history in one place.
+        <h2>Keep control</h2>The athlete earns over the licence period and can revoke consent at any time. Image access
+        then stops.
       </li>
     </ol>
   </>

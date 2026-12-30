@@ -456,10 +456,11 @@ describe("EndorseAI", function () {
   });
 
   describe("claim", function () {
-    it("pays out what has been earned and emits Claimed", async function () {
+    it("pays out half the amount at 50 % of the licence and emits Claimed", async function () {
       const { asAthlete, athlete, address, licenceStart } = await networkHelpers.loadFixture(acceptedOfferFixture);
-      const expected = earnedAfter(10 * DAY);
-      await networkHelpers.time.setNextBlockTimestamp(licenceStart + 10 * DAY);
+      const expected = earnedAfter(15 * DAY);
+      expect(expected).to.equal(AMOUNT / 2n);
+      await networkHelpers.time.setNextBlockTimestamp(licenceStart + 15 * DAY);
 
       const tx = asAthlete.claim(1n);
       await expect(tx).to.emit(asAthlete, "Claimed").withArgs(1n, athlete.address, expected);
@@ -470,13 +471,13 @@ describe("EndorseAI", function () {
 
     it("pays only the new part on a second claim, and the full amount in total", async function () {
       const { asAthlete, address, licenceStart, licenceEnd } = await networkHelpers.loadFixture(acceptedOfferFixture);
-      await networkHelpers.time.setNextBlockTimestamp(licenceStart + 10 * DAY);
+      await networkHelpers.time.setNextBlockTimestamp(licenceStart + 15 * DAY);
       await asAthlete.claim(1n);
       await networkHelpers.time.increaseTo(licenceEnd + DAY);
 
       await expect(asAthlete.claim(1n))
         .to.emit(asAthlete, "Claimed")
-        .withArgs(1n, anyValue, AMOUNT - earnedAfter(10 * DAY));
+        .withArgs(1n, anyValue, AMOUNT - earnedAfter(15 * DAY));
 
       expect((await asAthlete.offers(1n)).claimed).to.equal(AMOUNT);
       expect(await ethers.provider.getBalance(address)).to.equal(0n);
@@ -506,12 +507,13 @@ describe("EndorseAI", function () {
   });
 
   describe("revokeLicence", function () {
-    it("pays the athlete what was earned, credits the rest to the company and emits LicenceRevoked", async function () {
+    it("revoked halfway: pays the athlete half and credits the other half to the company", async function () {
       const { asAthlete, athlete, company, address, licenceStart } =
         await networkHelpers.loadFixture(acceptedOfferFixture);
-      const payout = earnedAfter(10 * DAY);
+      const payout = earnedAfter(15 * DAY);
+      expect(payout).to.equal(AMOUNT / 2n);
       const refund = AMOUNT - payout;
-      await networkHelpers.time.setNextBlockTimestamp(licenceStart + 10 * DAY);
+      await networkHelpers.time.setNextBlockTimestamp(licenceStart + 15 * DAY);
 
       const tx = asAthlete.revokeLicence(1n);
       await expect(tx).to.emit(asAthlete, "LicenceRevoked").withArgs(1n, athlete.address, payout, refund);
@@ -519,7 +521,7 @@ describe("EndorseAI", function () {
 
       const offer = await asAthlete.offers(1n);
       expect(offer.status).to.equal(5n);
-      expect(offer.revokedAt).to.equal(BigInt(licenceStart + 10 * DAY));
+      expect(offer.revokedAt).to.equal(BigInt(licenceStart + 15 * DAY));
       expect(offer.claimed).to.equal(payout);
       expect(await asAthlete.refunds(company.address)).to.equal(refund);
     });
@@ -603,6 +605,43 @@ describe("EndorseAI", function () {
       await asAthlete.revokeLicence(1n);
       await asCompany.withdrawRefund();
       await expect(asCompany.withdrawRefund()).to.be.revertedWith("Nothing to withdraw");
+    });
+  });
+
+  describe("reentrancy", function () {
+    async function deployAttacker(endorseAIAddress: string) {
+      return ethers.deployContract("ReentrantReceiver", [endorseAIAddress]);
+    }
+
+    it("blocks a malicious company from withdrawing the same offer twice", async function () {
+      const { athlete, address } = await networkHelpers.loadFixture(athleteWithImagesFixture);
+      const attacker = await deployAttacker(address);
+      const { expiresAt, licenceStart, licenceEnd } = await offerTimes();
+      await attacker.createOffer(athlete.address, TERMS_HASH, expiresAt, licenceStart, licenceEnd, { value: AMOUNT });
+
+      await expect(attacker.withdrawOffer()).to.changeEtherBalances(ethers, [attacker, address], [AMOUNT, -AMOUNT]);
+
+      expect(await attacker.reentryAttempted()).to.equal(true);
+      expect(await attacker.reentrySucceeded()).to.equal(false);
+      expect(await ethers.provider.getBalance(address)).to.equal(0n);
+    });
+
+    it("blocks a malicious athlete from claiming twice in one transaction", async function () {
+      const { asCompany, address } = await networkHelpers.loadFixture(deployFixture);
+      const attacker = await deployAttacker(address);
+      await attacker.register(PROFILE_HASH, IMAGES_HASH);
+      const { expiresAt, licenceStart, licenceEnd } = await offerTimes();
+      await asCompany.createOffer(await attacker.getAddress(), TERMS_HASH, expiresAt, licenceStart, licenceEnd, {
+        value: AMOUNT,
+      });
+      await attacker.accept(1n);
+      await networkHelpers.time.setNextBlockTimestamp(licenceStart + 15 * DAY);
+
+      await expect(attacker.claim()).to.changeEtherBalances(ethers, [attacker, address], [AMOUNT / 2n, -(AMOUNT / 2n)]);
+
+      expect(await attacker.reentryAttempted()).to.equal(true);
+      expect(await attacker.reentrySucceeded()).to.equal(false);
+      expect((await asCompany.offers(1n)).claimed).to.equal(AMOUNT / 2n);
     });
   });
 });
