@@ -82,7 +82,6 @@ yarn test
 
 - `docs/security-review.md`: security review of the contract.
 - `docs/e2e-checklist.md`: manual end-to-end test of the full flow.
-- `docs/project-log.md`: project log.
 
 ## What comes from Scaffold-ETH 2
 
